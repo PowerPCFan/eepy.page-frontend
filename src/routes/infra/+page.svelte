@@ -53,7 +53,7 @@
         },
         {
             hostname: "ns2.eepy.page",
-            purpose: "Secondary nameserver (currently points to the same server as ns1.eepy.page)",
+            purpose: "Secondary nameserver",
         }
     ];
 
@@ -76,7 +76,19 @@
         {
             hostname: "weblate.eepy.page",
             purpose: "Weblate instance for managing and contributing to translations",
-        }
+        },
+        {
+            hostname: "grafana.eepy.page",
+            purpose: "Our internal Grafana instance for monitoring our servers and services.",
+        },
+        {
+            hostname: "status.eepy.page",
+            purpose: "Our Gatus instance, for the general public to monitor the status of our services.",
+        },
+        {
+            hostname: "testing.eepy.page, example.eepy.page",
+            purpose: "Reserved domains for testing and documentation purposes. Both have an A record that points to 192.0.2.0",
+        },
     ];
 
     let sections: Section[] = $derived([

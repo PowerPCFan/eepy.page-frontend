@@ -1,9 +1,0 @@
-- Fix light mode, it's very broken
-- Fix the fact that Ko-fi somewhat doxxes me
-  - Figure out a better solution than ko-fi, it has a lot of other issues too
-- Get on the PSL?
-- dashboard mobile styles
-- homepage tweak mobile styles with new macos-style card thingies
-- localize stuff in serverContactor.ts and backend
-- weird trailing period bug with how the domain is displayed on dashboard immediately after registering domain (goes away on refresh)
-- finish converting object["key"] to object.key (bracket -> dot notation) since it looks nicer and now with snake_case keys it's easier
