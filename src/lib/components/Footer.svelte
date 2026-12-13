@@ -38,11 +38,6 @@
                         </a>
                     </li>
                     <li>
-                        <a href="/dashboard/tunneling">
-                            {t("common.nav.tunneling")}
-                        </a>
-                    </li>
-                    <li>
                         <a href="/infra">
                             {t("common.footer.officialDomains")}
                         </a>

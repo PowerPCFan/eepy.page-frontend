@@ -124,14 +124,6 @@
 
                     <DropdownMenu.Item
                         class="relative flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium outline-none hover:bg-accent hover:text-accent-foreground data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground transition-colors"
-                        onSelect={() => goto("/dashboard/tunneling")}
-                    >
-                        <MSArrowSplit class="size-4 text-muted-foreground shrink-0" />
-                        <span>{t("common.nav.tunneling")}</span>
-                    </DropdownMenu.Item>
-
-                    <DropdownMenu.Item
-                        class="relative flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium outline-none hover:bg-accent hover:text-accent-foreground data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground transition-colors"
                         onSelect={() => goto("/api/dashboard")}
                     >
                         <MSKey class="size-4 text-muted-foreground shrink-0" />

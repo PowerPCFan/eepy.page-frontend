@@ -316,27 +316,6 @@ export class RateLimitError extends Error {
     }
 }
 
-export type ServeoTunnel = {
-    id: string;
-    hostname: string;
-    subdomain: string;
-    service: string;
-    local_port: number;
-    ssh_fingerprint: string;
-    command: string;
-    serveo_auth_record: string;
-};
-
-type ServeoTunnelsResponse = {
-    connected: boolean;
-    tunnels: ServeoTunnel[];
-};
-
-type ServeoCreateResponse = {
-    tunnel: ServeoTunnel;
-    command: string;
-};
-
 export async function login(
     username: string,
     password: string,
@@ -1556,61 +1535,5 @@ export class ServerContactor {
         }
 
         return data;
-    }
-
-    async serveoTunnels(): Promise<ServeoTunnelsResponse> {
-        const { data, error, response } = await client.GET("/serveo/tunnels", {
-            params: { header: { Authorization: `Bearer ${getAuthToken()}` } }
-        });
-        if (error) {
-            if (response.status === 460) throw new AuthError("Invalid session");
-            throw new Error("Failed to load Serveo tunnels");
-        }
-        return data as ServeoTunnelsResponse;
-    }
-
-    async createServeoTunnel(subdomain: string, localPort: number, sshFingerprint: string): Promise<ServeoCreateResponse> {
-        const { data, error, response } = await client.POST("/serveo/tunnels", {
-            params: { header: { Authorization: `Bearer ${getAuthToken()}` } },
-            body: { subdomain, local_port: localPort, ssh_fingerprint: sshFingerprint }
-        });
-        if (error) {
-            const rawDetail = (error as { detail?: unknown })?.detail;
-            if (response.status === 460) throw new AuthError("Invalid session");
-            if (response.status === 405) {
-                throw new LimitError(formatErrorDetail(rawDetail, "Domain limit reached"));
-            }
-            throw new Error(formatErrorDetail(rawDetail, "Failed to create tunnel"));
-        }
-        return data as ServeoCreateResponse;
-    }
-
-    async deleteServeoTunnel(id: string) {
-        const { error, response } = await client.DELETE("/serveo/tunnels/{tunnel_id}", {
-            params: {
-                path: { tunnel_id: id },
-                header: { Authorization: `Bearer ${getAuthToken()}` }
-            }
-        });
-        if (error) {
-            if (response.status === 460) throw new AuthError("Invalid session");
-            throw new Error("Failed to delete tunnel");
-        }
-    }
-
-    async updateServeoTunnel(id: string, localPort: number): Promise<ServeoCreateResponse> {
-        const { data, error, response } = await client.PUT("/serveo/tunnels/{tunnel_id}", {
-            params: {
-                path: { tunnel_id: id },
-                header: { Authorization: `Bearer ${getAuthToken()}` }
-            },
-            body: { local_port: localPort }
-        });
-        if (error) {
-            const rawDetail = (error as { detail?: unknown })?.detail;
-            if (response.status === 460) throw new AuthError("Invalid session");
-            throw new Error(formatErrorDetail(rawDetail, "Failed to update tunnel"));
-        }
-        return data as ServeoCreateResponse;
     }
 }

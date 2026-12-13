@@ -118,7 +118,6 @@
 <div class="flex min-h-screen flex-col">
     <Header>
         {@render navbarLink(MSTeamDashboard, "/dashboard", t("common.nav.dashboard"), false)}
-        {@render navbarLink(MSArrowSplit, "/dashboard/tunneling", t("common.nav.tunneling"), false)}
         {@render navbarLink(MSMenuBook, "https://docs.eepy.page/", t("common.nav.docs"), false)}
         {@render navbarLink(MSHelp, "/support", t("common.nav.support"))}
     </Header>

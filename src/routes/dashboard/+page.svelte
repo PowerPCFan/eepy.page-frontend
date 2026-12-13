@@ -55,7 +55,6 @@
         deletionLoading: boolean;
         dialogOpen: boolean;
         discardDialogOpen: boolean;
-        serveoTunnel: boolean;
         isEditing?: boolean;
         draftType?: string;
         draftValues?: string[];
@@ -206,7 +205,6 @@
                             tld: tld,
                             name: domain,
                             originalType: type,
-                            serveoTunnel: false,
                             isEditing: false,
                             discardDialogOpen: false,
                             draftType: type,
@@ -245,7 +243,6 @@
     }
 
     function toggleEdit(domain: DashboardDomain) {
-        if (domain.serveoTunnel) return;
         if (domain.isEditing) {
             if (isDomainDirty(domain)) {
                 domain.discardDialogOpen = true;
@@ -362,7 +359,6 @@
             isLoading: false,
             deletionLoading: false,
             dialogOpen: false,
-            serveoTunnel: false,
             isEditing: false,
             discardDialogOpen: false,
             draftType: "A",
@@ -399,30 +395,6 @@
 
                 Cookies.set("domain-amount", userDomains.length.toString());
 
-                let tunnelHosts = new Set<string>();
-                let tunnelRecords = new Set<string>();
-                try {
-                    const tunnelData = await serverContactor.serveoTunnels();
-                    for (const tunnel of tunnelData.tunnels ?? []) {
-                        tunnelHosts.add(tunnel.hostname);
-                        tunnelRecords.add(tunnel.serveo_auth_record);
-                        if (!userDomains.some(domain => domain.name === tunnel.serveo_auth_record && domain.type === "TXT")) {
-                            userDomains.push({
-                                name: tunnel.serveo_auth_record,
-                                type: "TXT",
-                                ip: [tunnel.ssh_fingerprint],
-                                registered: 0,
-                                id: null,
-                            });
-                        }
-                    }
-                } catch (_) {
-                    // Ignore errors; tunneling is not necessary
-
-                    // In the future maybe I want to differentiate between when someone simply
-                    // isn't using tunneling vs. when it errors out (real error)
-                }
-
                 const dashboardDomains: DashboardDomain[] = [];
                 for (let value of userDomains) {
                     const key = value.name;
@@ -441,7 +413,6 @@
                         tld: tld,
                         name: name,
                         originalType: value.type,
-                        serveoTunnel: tunnelHosts.has(key) || tunnelRecords.has(key),
                         isEditing: false,
                         discardDialogOpen: false,
                         draftType: value.type,
@@ -561,7 +532,6 @@
                                         variant={domain.isEditing ? "secondary" : "outline"}
                                         size="sm"
                                         class="h-8 px-3 font-medium text-xs w-full"
-                                        disabled={domain.serveoTunnel}
                                         onclick={() => toggleEdit(domain)}>
                                         {domain.isEditing ? t("common.actions.close") : t("dashboard.table.edit")}
                                     </Button>
@@ -626,43 +596,30 @@
                                         </div>
 
                                         <div class="flex items-center justify-between pt-2 border-t border-border/40">
-                                            {#if domain.serveoTunnel}
-                                                <Tooltip.Provider>
-                                                    <Tooltip.Root>
-                                                        <Tooltip.Trigger class="cursor-not-allowed">
-                                                            <Button size="sm" disabled={true} variant="destructive">{t("common.actions.delete")}</Button>
-                                                        </Tooltip.Trigger>
-                                                        <Tooltip.Content class="max-w-xs text-xs">
-                                                            Delete the {domain.name.startsWith("_serveo") ? domain.name.replaceAll("_serveo-authkey.", "") : domain.name}.eepy.page tunnel first to remove this domain
-                                                        </Tooltip.Content>
-                                                    </Tooltip.Root>
-                                                </Tooltip.Provider>
-                                            {:else}
-                                                <AlertDialog.Root bind:open={domain.dialogOpen}>
-                                                    <AlertDialog.Trigger>
-                                                        <Button size="sm" variant="destructive">{t("common.actions.delete")}</Button>
-                                                    </AlertDialog.Trigger>
-                                                    <AlertDialog.Content>
-                                                        <AlertDialog.Header>
-                                                            <AlertDialog.Title>{t("dashboard.dialogs.delete.title", { domain: domain.domain })}</AlertDialog.Title>
-                                                            <AlertDialog.Description>
-                                                                {t("dashboard.dialogs.delete.description")}
-                                                            </AlertDialog.Description>
-                                                        </AlertDialog.Header>
-                                                        <AlertDialog.Footer>
-                                                            <AlertDialog.Cancel>{t("dashboard.dialogs.delete.cancel")}</AlertDialog.Cancel>
-                                                            <AlertDialog.Action
-                                                                class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                                                onclick={_ => {
-                                                                    domain.deletionLoading = true;
-                                                                    deleteDomain(domain.domain, domain.type, domain);
-                                                                }}>
-                                                                {t("dashboard.dialogs.delete.confirm")}
-                                                            </AlertDialog.Action>
-                                                        </AlertDialog.Footer>
-                                                    </AlertDialog.Content>
-                                                </AlertDialog.Root>
-                                            {/if}
+                                            <AlertDialog.Root bind:open={domain.dialogOpen}>
+                                                <AlertDialog.Trigger>
+                                                    <Button size="sm" variant="destructive">{t("common.actions.delete")}</Button>
+                                                </AlertDialog.Trigger>
+                                                <AlertDialog.Content>
+                                                    <AlertDialog.Header>
+                                                        <AlertDialog.Title>{t("dashboard.dialogs.delete.title", { domain: domain.domain })}</AlertDialog.Title>
+                                                        <AlertDialog.Description>
+                                                            {t("dashboard.dialogs.delete.description")}
+                                                        </AlertDialog.Description>
+                                                    </AlertDialog.Header>
+                                                    <AlertDialog.Footer>
+                                                        <AlertDialog.Cancel>{t("dashboard.dialogs.delete.cancel")}</AlertDialog.Cancel>
+                                                        <AlertDialog.Action
+                                                            class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                                            onclick={_ => {
+                                                                domain.deletionLoading = true;
+                                                                deleteDomain(domain.domain, domain.type, domain);
+                                                            }}>
+                                                            {t("dashboard.dialogs.delete.confirm")}
+                                                        </AlertDialog.Action>
+                                                    </AlertDialog.Footer>
+                                                </AlertDialog.Content>
+                                            </AlertDialog.Root>
 
                                             <div class="flex items-center gap-2">
                                                 {#if isDomainDirty(domain)}

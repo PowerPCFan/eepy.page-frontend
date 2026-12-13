@@ -464,57 +464,11 @@
     <div class="selling-points mt-20 sm:mt-32 px-6 sm:px-12 lg:px-24 max-w-7xl mx-auto">
         <div class="flex flex-col lg:flex-row items-center gap-8 lg:gap-12">
             <div class="visual w-full lg:w-1/2 relative group">
-                <MacOSWindow title="eepy — eepy@Eepys-MacBook-Air — zsh — 120×30" class="w-full lg:-rotate-3">
-                    <div class="p-4 bg-zinc-950 font-mono text-xs text-zinc-300 space-y-2 select-text">
-                        <div class="flex flex-col justify-center text-zinc-100!">
-                            <span class="font-mono!">Last login: Mon Nov  9 12:30:22 on ttys000</span>
-                            <span>&nbsp;</span>
-                            <span class="font-mono!">eepy@Eepys-MacBook-Air ~ % ssh -R \<br>&nbsp;&nbsp;&nbsp;&nbsp;example.eepy.page:80:localhost:8000 serveo.net</span>
-                            <span>&nbsp;</span>
-                        </div>
-                        <div class="text-[11px] text-zinc-100 my-2 space-y-0.5">
-                            <div class="flex flex-row gap-1 font-mono!">
-                                <Checkmark class="text-green-400 mt-px" /> Forwarding active!
-                            </div>
-                            <span>&nbsp;</span>
-                        </div>
-                        <div class="space-y-1 text-[11px] tracking-wide">
-                            <div class="flex items-center gap-2 text-zinc-400">
-                                <span class="text-green-400 font-bold font-mono!">200</span>
-                                <span class="font-mono!">GET&nbsp;&nbsp;/</span>
-                            </div>
-                            <div class="flex items-center gap-2 text-zinc-400">
-                                <span class="text-yellow-400 font-bold font-mono!">302</span>
-                                <span class="font-mono!">POST&nbsp;/api/legacy/getInfo</span>
-                            </div>
-                            <div class="flex items-center gap-2 text-zinc-400">
-                                <span class="text-red-400 font-bold font-mono!">404</span>
-                                <span class="font-mono!">GET&nbsp;&nbsp;/.env</span>
-                            </div>
-                        </div>
-                    </div>
+                <MacOSWindow title="PowerPCFan/eepy.page-frontend: A modern, completely free subdomain service for your projects." class="w-full lg:-rotate-3">
+                    {@render mockGithub()}
                 </MacOSWindow>
-
-                <div class="hidden lg:block absolute -bottom-5 -right-3 sm:-bottom-7 sm:-right-5 z-20 pointer-events-none">
-                    <div class="size-16 sm:size-20 rounded-2xl bg-card/90 dark:bg-zinc-900/90 border border-border/80 shadow-2xl backdrop-blur-xl p-3 flex items-center justify-center">
-                        <img class="size-full object-contain filter invert dark:invert-0 opacity-85 dark:opacity-95" alt="" src={Split} />
-                    </div>
-                </div>
             </div>
             <div class="text w-full lg:w-1/2 bg-card/60 backdrop-blur-xs border border-border/50 rounded-2xl p-6 sm:p-8 shadow-xs">
-                <h2 class="w-fit text-3xl sm:text-4xl font-semibold tracking-tight">{t("common.landing.tunneling.title")}</h2>
-                <p class="mt-4 text-base sm:text-lg text-muted-foreground leading-relaxed">
-                    {t("common.landing.tunneling.paragraph1")}
-                    <br><br>
-                    {t("common.landing.tunneling.paragraph2")}
-                </p>
-            </div>
-        </div>
-    </div>
-
-    <div class="selling-points mt-20 sm:mt-32 px-6 sm:px-12 lg:px-24 max-w-7xl mx-auto">
-        <div class="flex flex-col lg:flex-row items-center gap-8 lg:gap-12">
-            <div class="text w-full lg:w-1/2 bg-card/60 backdrop-blur-xs border border-border/50 rounded-2xl p-6 sm:p-8 shadow-xs order-2 lg:order-1">
                 <h2 class="w-fit text-3xl sm:text-4xl font-semibold tracking-tight">{t("common.landing.openSource.title")}</h2>
                 <p class="mt-4 text-base sm:text-lg text-muted-foreground leading-relaxed">
                     {t("common.landing.openSource.paragraph1")}<br><br>
@@ -531,11 +485,6 @@
                         <ArrowRightIcon class="size-3.5" /> {t("common.landing.openSource.backendRepo")}
                     </a>
                 </div>
-            </div>
-            <div class="visual w-full lg:w-1/2 order-1 lg:order-2 relative group">
-                <MacOSWindow title="PowerPCFan/eepy.page-frontend: A modern, completely free subdomain service for your projects." class="w-full lg:rotate-3">
-                    {@render mockGithub()}
-                </MacOSWindow>
             </div>
         </div>
     </div>
