@@ -9,9 +9,13 @@
     import * as Select from "$lib/components/ui/select/index.js";
     import Skeleton from "$lib/components/ui/skeleton/skeleton.svelte";
     import * as Table from "$lib/components/ui/table/index.js";
-    import * as Tooltip from "$lib/components/ui/tooltip/index.js";
     import { toast } from "svelte-sonner";
     import MaterialSymbolsAttachMoneyRounded from "~icons/material-symbols/attach-money-rounded";
+    import MaterialSymbolsCheckRounded from "~icons/material-symbols/check-rounded";
+    import MaterialSymbolsCloseRounded from "~icons/material-symbols/close-rounded";
+    import MaterialSymbolsDeleteOutlineRounded from "~icons/material-symbols/delete-outline-rounded";
+    import MaterialSymbolsSaveOutlineRounded from "~icons/material-symbols/save-outline-rounded";
+    import MaterialSymbolsUndoRounded from "~icons/material-symbols/undo-rounded";
     import { redirectToLogin } from "../../helperFuncs";
     import { shouldRedirectToLogin } from "../../authGuard";
     import {
@@ -69,6 +73,7 @@
 
     let domains: DashboardDomain[] = $state([]);
     let domainsLoaded: boolean = $state(false);
+    let isMobile: boolean = $state(false);
 
     let registerNewDomainLoading: boolean = $state(false);
     let newDomain: string = $state("");
@@ -437,6 +442,17 @@
     }
 
     $effect(() => {
+        if (!browser) return;
+        const mq = window.matchMedia("(max-width: 1023px)");
+        const update = () => {
+            isMobile = mq.matches;
+        };
+        update();
+        mq.addEventListener("change", update);
+        return () => mq.removeEventListener("change", update);
+    });
+
+    $effect(() => {
         const isEepy = newDomain.includes(".eepy.page");
 
         let newTitle = null;
@@ -466,6 +482,167 @@
     <meta content="https://www.eepy.page/dashboard" property="og:url" />
 </svelte:head>
 
+{#snippet domainEditor(domain: DashboardDomain)}
+    <div transition:slide={{ duration: 160 }} class="space-y-3">
+        <div class="flex flex-col lg:flex-row gap-3 items-start">
+            <div class="w-full lg:w-32 shrink-0 space-y-1">
+                <Label class="text-xs text-muted-foreground font-medium">{t("dashboard.recordType")}</Label>
+                <Select.Root
+                    type="single"
+                    name="domain"
+                    bind:value={domain.draftType}
+                    onValueChange={(val) => val && handleDraftTypeChange(domain, val)}>
+                    <Select.Trigger class="w-full h-10 lg:h-9 font-mono! font-medium touch-manipulation">{domain.draftType}</Select.Trigger>
+                    <Select.Content>
+                        {#each SupportedTypes as type}
+                            <Select.Item class="font-mono!" value={type} label={type}>{type}</Select.Item>
+                        {/each}
+                    </Select.Content>
+                </Select.Root>
+            </div>
+
+            <div class="w-full flex-1 space-y-1">
+                <Label class="text-xs text-muted-foreground font-medium">{t("dashboard.recordValues")}</Label>
+                <div class="space-y-1.5">
+                    {#if domain.draftValues}
+                        {#each domain.draftValues as _, i}
+                            <div class="flex min-w-0 gap-0">
+                                <Input
+                                    class="min-w-0 flex-1 {domain.draftType !== 'CNAME' ? 'rounded-r-none' : ''} font-mono! text-base lg:text-sm h-10 lg:h-9 bg-background"
+                                    placeholder={getPlaceholder(domain.draftType)}
+                                    autocapitalize="none"
+                                    autocorrect="off"
+                                    spellcheck={false}
+                                    bind:value={domain.draftValues[i]}
+                                />
+                                {#if domain.draftType !== "CNAME"}
+                                    <div class="flex h-10 lg:h-9 w-20 lg:w-16 shrink-0">
+                                        <Button
+                                            class="h-full text-base hover:brightness-125 font-semibold w-1/2 min-w-0 rounded-none px-0 transition-all! touch-manipulation"
+                                            onclick={() => addDraftValue(domain)}
+                                            variant="secondary"
+                                            title={t("dashboard.addRecord")}>+</Button>
+                                        <Button
+                                            class="h-full text-base font-semibold bg-destructive/65 text-white hover:bg-destructive/90 w-1/2 min-w-0 rounded-l-none px-0 transition-all! touch-manipulation"
+                                            onclick={() => removeDraftValue(domain, i)}
+                                            disabled={domain.draftValues.length <= 1}
+                                            variant="ghost"
+                                            title={t("dashboard.removeRecord")}>–</Button>
+                                    </div>
+                                {/if}
+                            </div>
+                        {/each}
+                    {/if}
+                </div>
+            </div>
+        </div>
+
+        <InlineAlert
+            variant={"error"}
+            title={domain.errorTitle ?? ""}
+            description={domain.errorDescription ?? ""}
+            trigger={domain.errorTrigger ?? 0} />
+
+        <div class="flex flex-row items-center justify-between gap-2 pt-2 border-t border-border/40">
+            <AlertDialog.Root bind:open={domain.dialogOpen}>
+                <AlertDialog.Trigger>
+                    <Button
+                        size="sm"
+                        variant="destructive"
+                        aria-label={t("common.actions.delete")}
+                        title={t("common.actions.delete")}
+                        class="w-9 sm:w-auto h-9 sm:h-8 px-0 sm:px-3 gap-1.5 touch-manipulation">
+                        <MaterialSymbolsDeleteOutlineRounded class="size-4 shrink-0" />
+                        <span class="hidden sm:inline">{t("common.actions.delete")}</span>
+                    </Button>
+                </AlertDialog.Trigger>
+                <AlertDialog.Content>
+                    <AlertDialog.Header>
+                        <AlertDialog.Title>{t("dashboard.dialogs.delete.title", { domain: domain.domain })}</AlertDialog.Title>
+                        <AlertDialog.Description>
+                            {t("dashboard.dialogs.delete.description")}
+                        </AlertDialog.Description>
+                    </AlertDialog.Header>
+                    <AlertDialog.Footer>
+                        <AlertDialog.Cancel>{t("dashboard.dialogs.delete.cancel")}</AlertDialog.Cancel>
+                        <AlertDialog.Action
+                            class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                            onclick={_ => {
+                                domain.deletionLoading = true;
+                                deleteDomain(domain.domain, domain.type, domain);
+                            }}>
+                            {t("dashboard.dialogs.delete.confirm")}
+                        </AlertDialog.Action>
+                    </AlertDialog.Footer>
+                </AlertDialog.Content>
+            </AlertDialog.Root>
+
+            <div class="flex items-center gap-2">
+                {#if isDomainDirty(domain)}
+                    <AlertDialog.Root bind:open={domain.discardDialogOpen}>
+                        <AlertDialog.Trigger>
+                            <Button
+                                variant="destructive"
+                                aria-label={t("dashboard.discard")}
+                                title={t("dashboard.discard")}
+                                class="w-9 sm:w-auto h-9 sm:h-8 px-0 sm:px-3 gap-1.5 touch-manipulation"
+                                size="sm">
+                                <MaterialSymbolsUndoRounded class="size-4 shrink-0" />
+                                <span class="hidden sm:inline">{t("dashboard.discard")}</span>
+                            </Button>
+                        </AlertDialog.Trigger>
+                        <AlertDialog.Content>
+                            <AlertDialog.Header>
+                                <AlertDialog.Title>{t("dashboard.dialogs.discard.title")}</AlertDialog.Title>
+                                <AlertDialog.Description>
+                                    {t("dashboard.dialogs.discard.description")}
+                                </AlertDialog.Description>
+                            </AlertDialog.Header>
+                            <AlertDialog.Footer>
+                                <AlertDialog.Cancel>{t("dashboard.keepEditing")}</AlertDialog.Cancel>
+                                <AlertDialog.Action
+                                    class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                                    onclick={() => cancelEdit(domain)}>
+                                    {t("dashboard.discardChanges")}
+                                </AlertDialog.Action>
+                            </AlertDialog.Footer>
+                        </AlertDialog.Content>
+                    </AlertDialog.Root>
+                {:else}
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={t("common.actions.cancel")}
+                        title={t("common.actions.cancel")}
+                        class="w-9 sm:w-auto h-9 sm:h-8 px-0 sm:px-3 gap-1.5 touch-manipulation"
+                        onclick={() => cancelEdit(domain)}>
+                        <MaterialSymbolsCloseRounded class="size-4 shrink-0" />
+                        <span class="hidden sm:inline">{t("common.actions.cancel")}</span>
+                    </Button>
+                {/if}
+
+                <Button
+                    size="sm"
+                    aria-label={isDomainDirty(domain) ? t("dashboard.saveChanges") : t("dashboard.allChangesSaved")}
+                    title={isDomainDirty(domain) ? t("dashboard.saveChanges") : t("dashboard.allChangesSaved")}
+                    class="w-9 sm:w-auto sm:min-w-36 h-9 sm:h-8 px-0 sm:px-3 gap-1.5 touch-manipulation"
+                    disabled={!isDomainDirty(domain)}
+                    loading={domain.isLoading}
+                    onclick={() => saveDomainEdit(domain)}
+                >
+                    {#if isDomainDirty(domain)}
+                        <MaterialSymbolsSaveOutlineRounded class="size-4 shrink-0" />
+                        <span class="hidden sm:inline">{t("dashboard.saveChanges")}</span>
+                    {:else}
+                        <MaterialSymbolsCheckRounded class="size-4 shrink-0" />
+                        <span class="hidden sm:inline">{t("dashboard.allChangesSaved")}</span>
+                    {/if}
+                </Button>
+            </div>
+        </div>
+    </div>
+{/snippet}
+
 <div class="domain-holder bg-card/90 backdrop-blur-md border border-border/70 shadow-sm max-w-8xl sentry-unmask mt-8 mr-auto ml-auto w-11/12 rounded-2xl p-6 sm:p-8">
     <h1 class="text-3xl font-semibold tracking-tight">{t("dashboard.yourDomains")}</h1>
     <p class="mb-4 text-muted-foreground">{t("dashboard.yourDomainsDesc")}</p>
@@ -481,6 +658,62 @@
         <div class="rounded-xl border border-dashed border-border/80 p-8 text-center bg-muted/20">
             <h2 class="text-xl font-semibold">{t("dashboard.emptyTitle")}</h2>
             <p class="text-muted-foreground mt-1 text-sm">{@html t("dashboard.emptyDesc")}</p>
+        </div>
+    {:else if isMobile}
+        <div class="space-y-3">
+            {#each domainsLoaded ? domains : createPlaceholders(data.domainAmount) as domain}
+                <div class="rounded-xl border border-border/70 p-3.5 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2.5">
+                        <div class="min-w-0 flex-1">
+                            {#if domainsLoaded}
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <Badge variant="outline" class="font-semibold! font-mono text-[11px] shrink-0">
+                                        {domain.type}
+                                    </Badge>
+                                    <span class="font-mono text-sm break-all leading-snug">
+                                        <span class="font-[450] text-foreground">{domain.name}</span><span class="font-normal text-muted-foreground">.{domain.tld}</span>
+                                    </span>
+                                </div>
+                            {:else}
+                                <Skeleton class="h-5 w-48" />
+                            {/if}
+                        </div>
+
+                        {#if domainsLoaded}
+                            <Button
+                                variant={domain.isEditing ? "secondary" : "outline"}
+                                size="sm"
+                                class="h-8 px-3 font-medium text-xs shrink-0 touch-manipulation"
+                                onclick={() => toggleEdit(domain)}>
+                                {domain.isEditing ? t("common.actions.close") : t("dashboard.table.edit")}
+                            </Button>
+                        {:else}
+                            <Skeleton class="h-8 w-16 shrink-0" />
+                        {/if}
+                    </div>
+
+                    {#if domainsLoaded && domain.values}
+                        <div class="space-y-1">
+                            {#each domain.values as val}
+                                <Codeblock
+                                    variant="inline"
+                                    scrollbar="none"
+                                    class="bg-popover block w-full px-2 py-1 border border-border text-xs break-all whitespace-normal"
+                                    text={val || "(empty)"}
+                                />
+                            {/each}
+                        </div>
+                    {:else}
+                        <Skeleton class="h-5 w-full" />
+                    {/if}
+
+                    {#if domainsLoaded && domain?.isEditing}
+                        <div class="pt-2 border-t border-border/40">
+                            {@render domainEditor(domain)}
+                        </div>
+                    {/if}
+                </div>
+            {/each}
         </div>
     {:else}
         <div>
@@ -552,136 +785,7 @@
                         {#if domainsLoaded && domain?.isEditing}
                             <Table.TableRow class="bg-card-foreground/2 hover:bg-card-foreground/2 border-b">
                                 <Table.TableCell colspan={4} class="p-3 sm:p-4">
-                                    <div transition:slide={{ duration: 160 }} class="space-y-3">
-                                        <div class="flex flex-col md:flex-row gap-3 items-start">
-                                            <div class="w-full md:w-32 shrink-0 space-y-1">
-                                                <Label class="text-xs text-muted-foreground font-medium">{t("dashboard.recordType")}</Label>
-                                                <Select.Root
-                                                    type="single"
-                                                    name="domain"
-                                                    bind:value={domain.draftType}
-                                                    onValueChange={(val) => val && handleDraftTypeChange(domain, val)}>
-                                                    <Select.Trigger class="w-full h-9 font-mono! font-medium">{domain.draftType}</Select.Trigger>
-                                                    <Select.Content>
-                                                        {#each SupportedTypes as type}
-                                                            <Select.Item class="font-mono!" value={type} label={type}>{type}</Select.Item>
-                                                        {/each}
-                                                    </Select.Content>
-                                                </Select.Root>
-                                            </div>
-
-                                            <div class="w-full flex-1 space-y-1">
-                                                <Label class="text-xs text-muted-foreground font-medium">{t("dashboard.recordValues")}</Label>
-                                                <div class="space-y-1.5">
-                                                    {#if domain.draftValues}
-                                                        {#each domain.draftValues as _, i}
-                                                            <div class="flex min-w-0 gap-0">
-                                                                <Input
-                                                                    class="min-w-0 flex-1 {domain.draftType !== 'CNAME' ? 'rounded-r-none' : ''} font-mono! text-sm h-9 bg-background"
-                                                                    placeholder={getPlaceholder(domain.draftType)}
-                                                                    bind:value={domain.draftValues[i]}
-                                                                />
-                                                                {#if domain.draftType !== "CNAME"}
-                                                                    <div class="flex h-9 w-16 shrink-0">
-                                                                        <Button
-                                                                            class="text-base hover:brightness-125 font-semibold w-1/2 min-w-0 rounded-none px-0 transition-all!"
-                                                                            onclick={() => addDraftValue(domain)}
-                                                                            variant="secondary"
-                                                                            title={t("dashboard.addRecord")}>+</Button>
-                                                                        <Button
-                                                                            class="text-base font-semibold bg-destructive/65 text-white hover:bg-destructive/90 w-1/2 min-w-0 rounded-l-none px-0 transition-all!"
-                                                                            onclick={() => removeDraftValue(domain, i)}
-                                                                            disabled={domain.draftValues.length <= 1}
-                                                                            variant="ghost"
-                                                                            title={t("dashboard.removeRecord")}>–</Button>
-                                                                    </div>
-                                                                {/if}
-                                                            </div>
-                                                        {/each}
-                                                    {/if}
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <InlineAlert
-                                            variant={"error"}
-                                            title={domain.errorTitle ?? ""}
-                                            description={domain.errorDescription ?? ""}
-                                            trigger={domain.errorTrigger ?? 0} />
-
-                                        <div class="flex items-center justify-between pt-2 border-t border-border/40">
-                                            <AlertDialog.Root bind:open={domain.dialogOpen}>
-                                                <AlertDialog.Trigger>
-                                                    <Button size="sm" variant="destructive">{t("common.actions.delete")}</Button>
-                                                </AlertDialog.Trigger>
-                                                <AlertDialog.Content>
-                                                    <AlertDialog.Header>
-                                                        <AlertDialog.Title>{t("dashboard.dialogs.delete.title", { domain: domain.domain })}</AlertDialog.Title>
-                                                        <AlertDialog.Description>
-                                                            {t("dashboard.dialogs.delete.description")}
-                                                        </AlertDialog.Description>
-                                                    </AlertDialog.Header>
-                                                    <AlertDialog.Footer>
-                                                        <AlertDialog.Cancel>{t("dashboard.dialogs.delete.cancel")}</AlertDialog.Cancel>
-                                                        <AlertDialog.Action
-                                                            class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                                            onclick={_ => {
-                                                                domain.deletionLoading = true;
-                                                                deleteDomain(domain.domain, domain.type, domain);
-                                                            }}>
-                                                            {t("dashboard.dialogs.delete.confirm")}
-                                                        </AlertDialog.Action>
-                                                    </AlertDialog.Footer>
-                                                </AlertDialog.Content>
-                                            </AlertDialog.Root>
-
-                                            <div class="flex items-center gap-2">
-                                                {#if isDomainDirty(domain)}
-                                                    <AlertDialog.Root bind:open={domain.discardDialogOpen}>
-                                                        <AlertDialog.Trigger>
-                                                            <Button variant="destructive" class="w-20" size="sm">
-                                                                {t("dashboard.discard")}
-                                                            </Button>
-                                                        </AlertDialog.Trigger>
-                                                        <AlertDialog.Content>
-                                                            <AlertDialog.Header>
-                                                                <AlertDialog.Title>{t("dashboard.dialogs.discard.title")}</AlertDialog.Title>
-                                                                <AlertDialog.Description>
-                                                                    {t("dashboard.dialogs.discard.description")}
-                                                                </AlertDialog.Description>
-                                                            </AlertDialog.Header>
-                                                            <AlertDialog.Footer>
-                                                                <AlertDialog.Cancel>{t("dashboard.keepEditing")}</AlertDialog.Cancel>
-                                                                <AlertDialog.Action
-                                                                    class="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                                                                    onclick={() => cancelEdit(domain)}>
-                                                                    {t("dashboard.discardChanges")}
-                                                                </AlertDialog.Action>
-                                                            </AlertDialog.Footer>
-                                                        </AlertDialog.Content>
-                                                    </AlertDialog.Root>
-                                                {:else}
-                                                    <Button
-                                                        variant="outline"
-                                                        size="sm"
-                                                        class="w-20"
-                                                        onclick={() => cancelEdit(domain)}>
-                                                        {t("common.actions.cancel")}
-                                                    </Button>
-                                                {/if}
-
-                                                <Button
-                                                    size="sm"
-                                                    class="w-36"
-                                                    disabled={!isDomainDirty(domain)}
-                                                    loading={domain.isLoading}
-                                                    onclick={() => saveDomainEdit(domain)}
-                                                >
-                                                    {isDomainDirty(domain) ? t("dashboard.saveChanges") : t("dashboard.allChangesSaved")}
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </div>
+                                    {@render domainEditor(domain)}
                                 </Table.TableCell>
                             </Table.TableRow>
                         {/if}
