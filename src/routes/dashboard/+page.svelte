@@ -404,7 +404,7 @@
                 if (!data) return;
                 ownedTlds = data.owned_tlds;
 
-                const userDomains = data["domains"] as unknown as DomainRecord[];
+                const userDomains = data.domains as unknown as DomainRecord[];
 
                 Cookies.set("domain-amount", userDomains.length.toString());
 

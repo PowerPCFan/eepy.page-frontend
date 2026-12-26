@@ -170,7 +170,7 @@
             })
             .then((session) => {
                 // @ts-expect-error: no types implemented for this
-                const sessionId: string = session["auth_token"];
+                const sessionId: string = session.auth_token;
                 window.gtag?.("event", "log_in");
 
                 setAuthToken(sessionId);

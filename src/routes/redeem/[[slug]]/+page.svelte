@@ -23,7 +23,7 @@
     $effect(() => {
         if (!browser) return;
 
-        const code = data["code"];
+        const code = data.code;
 
         if (!code) {
             inputRequired = true;

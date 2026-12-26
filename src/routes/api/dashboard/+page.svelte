@@ -328,7 +328,7 @@
             .then(data => {
                 domainsLoaded = true;
                 if (!data) return;
-                const userDomains = data["domains"] as unknown as DomainRecord[];
+                const userDomains = data.domains as unknown as DomainRecord[];
                 const domainList: Domain[] = [];
                 for (let value of userDomains) {
                     domainList.push({
