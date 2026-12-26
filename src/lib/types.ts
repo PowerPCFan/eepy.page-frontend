@@ -5,11 +5,11 @@ export interface TLD {
 }
 export const AVAILABLE_TLDS: TLD[] = [
     {
-        tld: ".eepy.page",
+        tld: "eepy.page",
         hidden: false
     },
     {
-        tld: ".worksonmymachine.top",
+        tld: "worksonmymachine.top",
         purchaseLink: "https://ko-fi.com/s/bee975efcd",
         hidden: false
     },

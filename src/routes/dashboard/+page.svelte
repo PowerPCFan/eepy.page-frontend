@@ -58,6 +58,9 @@
         isEditing?: boolean;
         draftType?: string;
         draftValues?: string[];
+        errorTitle?: string;
+        errorDescription?: string;
+        errorTrigger?: number;
     }
 
     let { data } = $props();
@@ -70,7 +73,7 @@
     let registerNewDomainLoading: boolean = $state(false);
     let newDomain: string = $state("");
     let newDomainType: string = $state("A");
-    let newDomainTld: string = $state(".eepy.page");
+    let newDomainTld: string = $state("eepy.page");
 
     let registerErrorTitle: string = $state("");
     let registerErrorDescription: string = $state("");
@@ -120,9 +123,9 @@
 
     function deleteDomain(domain: string, type: string, button: DashboardDomain) {
         consola.info(`Deleting domain ${domain}`);
-        domainErrorTitle = "";
-        domainErrorDescription = "";
-        alertUpdate++;
+        button.errorTitle = "";
+        button.errorDescription = "";
+        button.errorTrigger = (button.errorTrigger ?? 0) + 1;
 
         serverContactor
             .deleteDomain(domain, type)
@@ -140,9 +143,9 @@
                           ? error.message
                           : "An unhandled error occurred.";
 
-                domainErrorTitle = "Could not delete domain";
-                domainErrorDescription = formatDeleteErrorMessage(rawMessage);
-                alertUpdate++;
+                button.errorTitle = "Could not delete domain";
+                button.errorDescription = formatDeleteErrorMessage(rawMessage);
+                button.errorTrigger = (button.errorTrigger ?? 0) + 1;
 
                 throw new Error("Failed to delete domain");
             })
@@ -160,17 +163,18 @@
     }
 
     function registerDomain(domain: string, type: string, tld: string) {
+        const fullDomain = `${domain}.${tld}`;
         consola.info("Regsitering a domain");
         registerErrorTitle = "";
         registerErrorDescription = "";
         alertUpdate++;
 
         serverContactor
-            .registerDomain(domain + tld, type)
+            .registerDomain(fullDomain, type)
             .catch(error => {
                 consola.warn("Failed to register a domain");
                 registerNewDomainLoading = false;
-                registerErrorTitle = `Failed to register ${domain + tld}`;
+                registerErrorTitle = `Failed to register ${fullDomain}`;
 
                 if (error instanceof AuthError) redirectToLogin(460);
                 else if (error instanceof DNSError) registerErrorDescription = "The domain is invalid";
@@ -192,17 +196,17 @@
                 consola.info("Registered domain");
                 registerNewDomainLoading = false;
                 window.gtag?.("event", "domain_register");
-                toast.success(`Successfully registered ${domain + tld}!`);
+                toast.success(`Successfully registered ${fullDomain}!`);
                     domains = sortDomains([
                         ...domains,
                         {
                             type,
-                            domain: domain + tld,
+                            domain: fullDomain,
                             values,
                             isLoading: false,
                             deletionLoading: false,
                             dialogOpen: false,
-                            tld: tld,
+                            tld,
                             name: domain,
                             originalType: type,
                             isEditing: false,
@@ -253,6 +257,8 @@
             domain.draftType = domain.type;
             domain.draftValues = [...domain.values];
             domain.discardDialogOpen = false;
+            domain.errorTitle = "";
+            domain.errorDescription = "";
             domain.isEditing = true;
         }
     }
@@ -262,6 +268,8 @@
         domain.discardDialogOpen = false;
         domain.draftType = domain.type;
         domain.draftValues = [...domain.values];
+        domain.errorTitle = "";
+        domain.errorDescription = "";
     }
 
     function handleDraftTypeChange(domain: DashboardDomain, newType: string) {
@@ -287,24 +295,24 @@
 
     async function saveDomainEdit(domain: DashboardDomain) {
         if (!domain.draftValues || domain.draftValues.length === 0) {
-            domainErrorTitle = "Validation Error";
-            domainErrorDescription = "At least one record value is required.";
-            alertUpdate++;
+            domain.errorTitle = "Validation Error";
+            domain.errorDescription = "At least one record value is required.";
+            domain.errorTrigger = (domain.errorTrigger ?? 0) + 1;
             return;
         }
 
         const cleanValues = domain.draftValues.map(v => v.trim()).filter(v => v.length > 0);
         if (cleanValues.length === 0) {
-            domainErrorTitle = "Validation Error";
-            domainErrorDescription = "Record value cannot be empty.";
-            alertUpdate++;
+            domain.errorTitle = "Validation Error";
+            domain.errorDescription = "Record value cannot be empty.";
+            domain.errorTrigger = (domain.errorTrigger ?? 0) + 1;
             return;
         }
 
         domain.isLoading = true;
-        domainErrorTitle = "";
-        domainErrorDescription = "";
-        alertUpdate++;
+        domain.errorTitle = "";
+        domain.errorDescription = "";
+        domain.errorTrigger = (domain.errorTrigger ?? 0) + 1;
 
         const newType = domain.draftType || domain.type;
 
@@ -326,18 +334,18 @@
             toast.success(`Successfully updated ${domain.domain}!`);
         } catch (error) {
             domain.isLoading = false;
-            domainErrorTitle = `Error modifying ${domain.domain}`;
+            domain.errorTitle = `Error modifying ${domain.domain}`;
             if (error instanceof AuthError) redirectToLogin(460);
             else if (error instanceof DNSError)
-                domainErrorDescription = "Please ensure the DNS values and record types are valid.";
+                domain.errorDescription = "Please ensure the DNS values and record types are valid.";
             else if (error instanceof PermissionError)
-                domainErrorDescription = "You must own all parts of the requested domain.";
+                domain.errorDescription = "You must own all parts of the requested domain.";
             else if (error instanceof RateLimitError)
-                domainErrorDescription = error.message;
+                domain.errorDescription = error.message;
             else {
-                domainErrorDescription = "An unhandled error occurred.";
+                domain.errorDescription = "An unhandled error occurred.";
             }
-            alertUpdate++;
+            domain.errorTrigger = (domain.errorTrigger ?? 0) + 1;
         }
     }
 
@@ -595,6 +603,12 @@
                                             </div>
                                         </div>
 
+                                        <InlineAlert
+                                            variant={"error"}
+                                            title={domain.errorTitle ?? ""}
+                                            description={domain.errorDescription ?? ""}
+                                            trigger={domain.errorTrigger ?? 0} />
+
                                         <div class="flex items-center justify-between pt-2 border-t border-border/40">
                                             <AlertDialog.Root bind:open={domain.dialogOpen}>
                                                 <AlertDialog.Trigger>
@@ -699,10 +713,10 @@
                 placeholder={t("dashboard.enterDomainPlaceholder")} />
             <Select.Root
                 onValueChange={val => {
-                    if (!ownedTlds.includes(val.slice(1))) {
+                    if (!ownedTlds.includes(val)) {
                         let link = AVAILABLE_TLDS.find(v => val === v.tld)?.purchaseLink;
                         consola.log(`Opening ${link}`);
-                        newDomainTld = ".eepy.page";
+                        newDomainTld = "eepy.page";
                         window.open(link, "_blank")?.focus();
                     }
                 }}
@@ -711,14 +725,14 @@
                 name="domain">
                 <Select.Trigger
                     class="w-min max-w-[40ch] shrink-0 rounded-l-none font-mono">
-                    {newDomainTld}
+                    .{newDomainTld}
                 </Select.Trigger>
                 <Select.Content>
-                    {#each AVAILABLE_TLDS.filter(tld => !(tld.hidden && !ownedTlds.includes(tld.tld.slice(1)))) as tld}
-                        <Select.Item value={tld.tld} label={tld.tld}>
+                    {#each AVAILABLE_TLDS.filter(tld => !(tld.hidden && !ownedTlds.includes(tld.tld))) as tld}
+                        <Select.Item value={tld.tld} label={`.${tld.tld}`}>
                             <div class="flex flex-row items-center font-mono">
-                                {tld.tld}
-                                {#if tld.purchaseLink && !ownedTlds.includes(tld.tld.slice(1))}
+                                .{tld.tld}
+                                {#if tld.purchaseLink && !ownedTlds.includes(tld.tld)}
                                     <MaterialSymbolsAttachMoneyRounded class="text-primary" />
                                 {/if}
                             </div>
