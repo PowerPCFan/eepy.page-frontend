@@ -3,5 +3,5 @@ export function shouldRedirectToLogin(authToken: string | null, pathname: string
 }
 
 export function isAuthFailureStatus(statusCode: number | string | null) {
-    return [401, 403, 460].includes(Number(statusCode));
+    return [401, 403].includes(Number(statusCode));
 }
