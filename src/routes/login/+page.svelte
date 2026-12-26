@@ -235,6 +235,7 @@
         if (Number(data.statusCode) && Number(data.statusCode) !== 200) {
             consola.warn(`Login error ${data.statusCode}`);
             switch (Number(data.statusCode)) {
+                case 401:
                 case 460:
                 case 465: {
                     alertTitle = t("auth.alerts.loginFailed");

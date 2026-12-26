@@ -1,4 +1,5 @@
 import { browser, dev } from "$app/environment";
+import { parseApiError, resolveLocalizedError } from "$lib/apiError";
 import { getLocale } from "$lib/i18n";
 import consola from "consola";
 import Cookies from "js-cookie";
@@ -127,28 +128,40 @@ const JWTAuthMiddleware: Middleware = {
             throw rateLimitError(response);
         }
 
-        if (response.status === 460) {
-            let start = new Date();
-            consola.info("Refreshing session");
-
-            const authCode = await tryRefreshToken();
-
-            if (!authCode) {
-                consola.warn("Failed to refresh session");
-                redirectToLogin(465);
-                throw new RefreshError("Redirecting to login");
-            } else {
-                let ms = new Date().getTime() - start.getTime();
-                consola.info(`Refreshed session in ${ms}ms`);
-
-                setAuthToken(authCode);
-                let req = request.clone();
-                req.headers.set("Authorization", `Bearer ${authCode}`);
-                return await options.fetch(req);
+        if (response.status === 401 && !request.url.endsWith("/refresh")) {
+            let errorCode: string | null = null;
+            try {
+                const payload = await response.clone().json();
+                if (payload && typeof payload.error === "string") {
+                    errorCode = payload.error;
+                }
+            } catch {
+                errorCode = null;
             }
-        } else {
-            return response;
+
+            if (errorCode === "INVALID_SESSION") {
+                const start = new Date();
+                consola.info("Refreshing session");
+
+                const authCode = await tryRefreshToken();
+
+                if (!authCode) {
+                    consola.warn("Failed to refresh session");
+                    redirectToLogin(401);
+                    throw new RefreshError("Redirecting to login");
+                } else {
+                    const ms = new Date().getTime() - start.getTime();
+                    consola.info(`Refreshed session in ${ms}ms`);
+
+                    setAuthToken(authCode);
+                    const req = request.clone();
+                    req.headers.set("Authorization", `Bearer ${authCode}`);
+                    return await options.fetch(req);
+                }
+            }
         }
+
+        return response;
     }
 };
 
@@ -248,30 +261,8 @@ export class AccountDisabledError extends Error {
     }
 }
 
-function formatErrorDetail(detail: unknown, fallback: string): string {
-    if (typeof detail === "string" && detail.trim()) {
-        return detail;
-    }
-    if (Array.isArray(detail) && detail.length > 0) {
-        const messages = detail
-            .map((item) => {
-                if (typeof item === "string") return item;
-                if (
-                    item &&
-                    typeof item === "object" &&
-                    "msg" in item &&
-                    typeof (item as { msg?: unknown }).msg === "string"
-                ) {
-                    return (item as { msg: string }).msg.replace(/^Value error,\s*/i, "");
-                }
-                return "";
-            })
-            .filter(Boolean);
-        if (messages.length > 0) {
-            return messages.join("; ");
-        }
-    }
-    return fallback;
+function toLocalizedMessage(error: unknown, status: number, fallback: string): string {
+    return resolveLocalizedError(parseApiError(error, status), fallback);
 }
 
 export class DNSError extends Error {
@@ -337,36 +328,27 @@ export async function login(
     });
 
     if (error) {
-        const rawDetail = (error as { detail?: unknown })?.detail;
-        switch (response.status) {
-            case 401:
-                throw new AuthError("Unauthorized. Please check your credentials.");
-            case 403: {
-                const detailText = formatErrorDetail(rawDetail, "Verification required");
-                const authErrorHeader = response.headers.get("x-auth-error");
-                if (
-                    authErrorHeader === "account_disabled" ||
-                    detailText.toLowerCase().includes("disabled")
-                ) {
-                    throw new AccountDisabledError(
-                        formatErrorDetail(
-                            rawDetail,
-                            "Account is disabled. Please contact support@eepy.page."
-                        )
-                    );
-                }
-                throw new PermissionError(detailText);
-            }
-            case 404:
-                throw new UserError("User not found.");
-            case 412:
-                throw new MFAError("MFA code required failed.");
-            case 422:
-                throw new CaptchaError(formatErrorDetail(rawDetail, "Invalid captcha."));
-            case 429:
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "INVALID_CREDENTIALS":
+                throw new AuthError(msg);
+            case "ACCOUNT_DISABLED":
+                throw new AccountDisabledError(msg);
+            case "VERIFICATION_REQUIRED":
+                throw new PermissionError(msg);
+            case "USER_NOT_FOUND":
+                throw new UserError(msg);
+            case "MFA_REQUIRED":
+                throw new MFAError(msg);
+            case "INVALID_CAPTCHA":
+                throw new CaptchaError(msg);
+            case "RATE_LIMITED":
                 throw rateLimitError(response);
+            case "PASSWORD_LOGIN_UNSUPPORTED":
+                throw new AuthError(msg);
             default:
-                throw new Error(`An unexpected error occurred. Status code: ${response.status}`);
+                throw new Error(msg);
         }
     }
 
@@ -391,27 +373,22 @@ export async function register(
     });
 
     if (error) {
-        const rawDetail = (error as { detail?: unknown })?.detail;
-        switch (response.status) {
-            case 400:
-                throw new UserError(
-                    formatErrorDetail(
-                        rawDetail,
-                        "Username must be between 3 and 32 characters and only contain letters, numbers, underscores, and hyphens."
-                    )
-                );
-            case 409:
-                throw new ConflictError("Username taken");
-            case 422:
-                throw new UserError(formatErrorDetail(rawDetail, "Invalid registration details."));
-            case 464:
-                throw new UserError(
-                    formatErrorDetail(rawDetail, "Disposable email addresses are not allowed")
-                );
-            case 429:
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "INVALID_USERNAME":
+            case "DISPOSABLE_EMAIL_NOT_ALLOWED":
+            case "VALIDATION_ERROR":
+                throw new UserError(msg);
+            case "INVALID_CAPTCHA":
+                throw new CaptchaError(msg);
+            case "USERNAME_TAKEN":
+            case "EMAIL_ALREADY_IN_USE":
+                throw new ConflictError(msg);
+            case "RATE_LIMITED":
                 throw rateLimitError(response);
             default:
-                throw new Error(`Failed to register. Status code: ${response.status}`);
+                throw new Error(msg);
         }
     }
 
@@ -440,15 +417,15 @@ export async function sendForgotCode(
     });
 
     if (error) {
-        switch (response.status) {
-            case 404:
-                throw new UserError("User not found.");
-            case 429:
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "USER_NOT_FOUND":
+                throw new UserError(msg);
+            case "RATE_LIMITED":
                 throw rateLimitError(response);
             default:
-                throw new Error(
-                    `Failed to send forgot code: ${formatErrorDetail((error as { detail?: unknown })?.detail, String(response.status))}`
-                );
+                throw new Error(msg);
         }
     }
 
@@ -464,17 +441,18 @@ export async function confirmPasswordChange(
     });
 
     if (error) {
-        switch (response.status) {
-            case 403:
-                throw new CodeError("Invalid code.");
-            case 404:
-                throw new UserError("User not found");
-            case 429:
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "INVALID_CODE":
+            case "CODE_EXPIRED":
+                throw new CodeError(msg);
+            case "USER_NOT_FOUND":
+                throw new UserError(msg);
+            case "RATE_LIMITED":
                 throw rateLimitError(response);
             default:
-                throw new Error(
-                    `Failed to confirm password change. Status code: ${response.status}`
-                );
+                throw new Error(msg);
         }
     }
 
@@ -493,11 +471,15 @@ export async function resendEmail(
     });
 
     if (error) {
-        switch (response.status) {
-            case 404:
-                throw new UserError("User does not exist");
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "USER_NOT_FOUND":
+                throw new UserError(msg);
+            case "RATE_LIMITED":
+                throw rateLimitError(response);
             default:
-                throw new Error(`Failed to resend email. Status code: ${response.status}`);
+                throw new Error(msg);
         }
     }
 
@@ -513,13 +495,16 @@ export async function verifyEmail(
         }
     });
     if (error) {
-        switch (response.status) {
-            case 400:
-                throw new CodeError("Code is invalid");
-            case 404:
-                throw new UserError("User does not exist");
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "INVALID_CODE":
+            case "CODE_EXPIRED":
+                throw new CodeError(msg);
+            case "USER_NOT_FOUND":
+                throw new UserError(msg);
             default:
-                throw new Error(`Failed to verify. Status code: ${response.status}`);
+                throw new Error(msg);
         }
     }
 
@@ -535,13 +520,16 @@ export async function verifyDeletion(
         }
     });
     if (error) {
-        switch (response.status) {
-            case 400:
-                throw new CodeError("Code is invalid");
-            case 404:
-                throw new UserError("User does not exist");
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "INVALID_CODE":
+            case "CODE_EXPIRED":
+                throw new CodeError(msg);
+            case "USER_NOT_FOUND":
+                throw new UserError(msg);
             default:
-                throw new Error(`Failed to delete. Status code: ${response.status}`);
+                throw new Error(msg);
         }
     }
 
@@ -562,17 +550,19 @@ export async function recoverMfaCode(username: string, password: string, backupC
     });
 
     if (error) {
-        switch (response.status) {
-            case 401:
-                throw new AuthError("Unauthorized. Please check your credentials.");
-            case 404:
-                throw new UserError("User not found.");
-            case 409:
-                throw new CodeError("Invalid backup code");
-            case 412:
-                throw new MFAError("MFA not setup.");
+        const apiError = parseApiError(error, response.status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "INVALID_CREDENTIALS":
+                throw new AuthError(msg);
+            case "USER_NOT_FOUND":
+                throw new UserError(msg);
+            case "INVALID_BACKUP_CODE":
+                throw new CodeError(msg);
+            case "MFA_NOT_ENABLED":
+                throw new MFAError(msg);
             default:
-                throw new Error(`An unexpected error occurred. Status code: ${response.status}`);
+                throw new Error(msg);
         }
     }
 
@@ -619,15 +609,22 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 403:
-                    throw new PermissionError("User does not own domain");
-                case 412:
-                    throw new DNSError("Invalid record name or value");
-                case 460:
-                    throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "DOMAIN_NOT_OWNED":
+                case "FORBIDDEN":
+                    throw new PermissionError(msg);
+                case "DOMAIN_INVALID_NAME":
+                case "DOMAIN_INVALID_RECORD_VALUE":
+                case "DOMAIN_INVALID_RECORD_TYPE":
+                    throw new DNSError(msg);
+                case "DOMAIN_ALREADY_EXISTS":
+                    throw new ConflictError(msg);
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
                 default:
-                    throw new Error(`Failed to modify domain. Status code: ${response.status}`);
+                    throw new Error(msg);
             }
         }
 
@@ -656,21 +653,27 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 400:
-                    throw new DNSError("Invalid domain name");
-                case 403:
-                    throw new PermissionError("User does not own required domain");
-                case 405:
-                    throw new LimitError("User has reached their domain limit");
-                case 409:
-                    throw new ConflictError("Domain already exists");
-                case 412:
-                    throw new DNSError("Invalid DNS record type");
-                case 460:
-                    throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "DOMAIN_TLD_REQUIRED":
+                case "DOMAIN_INVALID_NAME":
+                case "DOMAIN_INVALID_RECORD_TYPE":
+                case "DOMAIN_INVALID_RECORD_VALUE":
+                    throw new DNSError(msg);
+                case "TLD_NOT_OWNED":
+                case "PARENT_DOMAIN_REQUIRED":
+                    throw new PermissionError(msg);
+                case "DOMAIN_LIMIT_REACHED":
+                    throw new LimitError(msg);
+                case "DOMAIN_ALREADY_EXISTS":
+                case "DOMAIN_RESERVED":
+                case "DOMAIN_UNAVAILABLE":
+                    throw new ConflictError(msg);
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
                 default:
-                    throw new Error(`Failed to register domain. Status code: ${response.status}`);
+                    throw new Error(msg);
             }
         }
 
@@ -692,18 +695,18 @@ export class ServerContactor {
         });
 
         if (error) {
-            const rawDetail = (error as unknown as { detail?: unknown })?.detail;
-            const errorDetail = typeof rawDetail === "string" ? rawDetail : undefined;
-
-            switch (response.status) {
-                case 400:
-                    throw new UserError(errorDetail ?? "Cannot delete domain while subdomains exist.");
-                case 403:
-                    throw new PermissionError("User does not own domain");
-                case 460:
-                    throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "DOMAIN_HAS_SUBDOMAINS":
+                    throw new UserError(msg);
+                case "DOMAIN_NOT_OWNED":
+                case "FORBIDDEN":
+                    throw new PermissionError(msg);
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
                 default:
-                    throw new Error(errorDetail ?? `Failed to delete domain. Status code: ${response.status}`);
+                    throw new Error(msg);
             }
         }
 
@@ -723,12 +726,15 @@ export class ServerContactor {
         });
 
         if (error) {
-            //@ts-ignore
-            if (response.status === 460) {
-                throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            if (apiError.error === "INVALID_SESSION") {
+                throw new AuthError(msg);
             }
-            //@ts-ignore
-            throw new Error(`Failed to delete account. Status code: ${response.status}`);
+            if (apiError.error === "INVALID_MFA_CODE") {
+                throw new MFAError(msg);
+            }
+            throw new Error(msg);
         }
 
         return data;
@@ -745,12 +751,12 @@ export class ServerContactor {
         });
 
         if (error) {
-            //@ts-ignore
-            if (response.status === 460) {
-                throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            if (apiError.error === "INVALID_SESSION") {
+                throw new AuthError(msg);
             }
-            //@ts-ignore
-            throw new Error(`Failed to get account details. Status code: ${response.status}`);
+            throw new Error(msg);
         }
 
         return data;
@@ -759,16 +765,14 @@ export class ServerContactor {
     async getGDPR(): Promise<
         paths["/gdpr"]["get"]["responses"]["200"]["content"]["application/json"]
     > {
-        const { data, error } = await client.GET("/gdpr", {
+        const { data, error, response } = await client.GET("/gdpr", {
             params: {
                 header: { Authorization: `Bearer ${getAuthToken()}` }
             }
         });
 
         if (error) {
-            throw new Error(
-                `Failed to get GDPR data: ${formatErrorDetail((error as { detail?: unknown })?.detail, "unknown error")}`
-            );
+            throw new Error(toLocalizedMessage(error, response.status, "Failed to get GDPR data."));
         }
 
         return data;
@@ -785,13 +789,15 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 409:
-                    throw new ConflictError("Invite limit reached");
-                case 460:
-                    throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "INVITE_LIMIT_REACHED":
+                    throw new ConflictError(msg);
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
                 default:
-                    throw new Error(`Failed to create invite. Status code: ${response.status}`);
+                    throw new Error(msg);
             }
         }
 
@@ -835,16 +841,17 @@ export class ServerContactor {
         });
 
         if (error) {
-            //@ts-ignore
-            switch (response.status) {
-                case 404:
-                    throw new UserError("A session with that id does not exist");
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("User does not own target session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "SESSION_NOT_FOUND":
+                    throw new UserError(msg);
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
+                case "FORBIDDEN":
+                    throw new PermissionError(msg);
                 default:
-                    throw new Error(`Failed to delete session Status code: ${response.status}`);
+                    throw new Error(msg);
             }
         }
 
@@ -867,18 +874,19 @@ export class ServerContactor {
         });
 
         if (error) {
-            //@ts-ignore
-            switch (response.status) {
-                case 400:
-                    throw new TypeError("code is too long or too short");
-                case 409:
-                    throw new CodeError("Code has been taken");
-                case 412:
-                    throw new UserError("User already has a referral code");
-                case 460:
-                    throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "INVALID_REFERRAL_CODE":
+                    throw new TypeError(msg);
+                case "REFERRAL_CODE_TAKEN":
+                    throw new CodeError(msg);
+                case "REFERRAL_ALREADY_EXISTS":
+                    throw new UserError(msg);
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
                 default:
-                    throw new Error(`Failed to delete session Status code: ${response.status}`);
+                    throw new Error(msg);
             }
         }
 
@@ -920,12 +928,12 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                default:
-                    throw new Error("Failed to get api keys");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            if (apiError.error === "INVALID_SESSION") {
+                throw new AuthError(msg);
             }
+            throw new Error(msg);
         }
 
         return data;
@@ -945,12 +953,12 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                default:
-                    throw new Error("Failed to get api keys");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            if (apiError.error === "INVALID_SESSION") {
+                throw new AuthError(msg);
             }
+            throw new Error(msg);
         }
 
         return data;
@@ -976,20 +984,18 @@ export class ServerContactor {
         });
 
         if (error) {
-            const rawDetail = (error as { detail?: unknown })?.detail;
-            switch (response.status) {
-                case 403:
-                    throw new PermissionError(
-                        formatErrorDetail(rawDetail, "You must own the specified domains")
-                    );
-                case 409:
-                    throw new ConflictError(
-                        formatErrorDetail(rawDetail, "Only one API key is allowed per account")
-                    );
-                case 460:
-                    throw new AuthError("Invalid session");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "DOMAIN_NOT_OWNED":
+                case "FORBIDDEN":
+                    throw new PermissionError(msg);
+                case "API_KEY_LIMIT_REACHED":
+                    throw new ConflictError(msg);
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
                 default:
-                    throw new Error("Failed to create API key");
+                    throw new Error(msg);
             }
         }
 
@@ -1007,13 +1013,15 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 409:
-                    throw new ConflictError("MFA already setup for user");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
+                case "MFA_ALREADY_ENABLED":
+                    throw new ConflictError(msg);
                 default:
-                    throw new Error("Failed to create 2fa code");
+                    throw new Error(msg);
             }
         }
 
@@ -1032,15 +1040,17 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 401:
-                    throw new CodeError("Invalid code");
-                case 409:
-                    throw new ConflictError("MFA already setup for user");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
+                case "INVALID_MFA_CODE":
+                    throw new CodeError(msg);
+                case "MFA_ALREADY_ENABLED":
+                    throw new ConflictError(msg);
                 default:
-                    throw new Error("Failed to verify MFA code");
+                    throw new Error(msg);
             }
         }
 
@@ -1060,17 +1070,41 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 401:
-                    throw new CodeError("Invalid code");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
+                case "INVALID_MFA_CODE":
+                case "MFA_CODE_REQUIRED":
+                    throw new CodeError(msg);
                 default:
-                    throw new Error("Failed to verify MFA code");
+                    throw new Error(msg);
             }
         }
 
         return data;
+    }
+
+    private throwAdminError(error: unknown, status: number): never {
+        const apiError = parseApiError(error, status);
+        const msg = resolveLocalizedError(apiError);
+        switch (apiError.error) {
+            case "INVALID_SESSION":
+                throw new AuthError(msg);
+            case "FORBIDDEN":
+                throw new PermissionError(msg);
+            case "USER_NOT_FOUND":
+            case "DOMAIN_NOT_FOUND":
+                throw new UserError(msg);
+            case "DNS_SERVICE_ERROR":
+                throw new DNSError(msg);
+            case "USER_NOT_BANNED":
+            case "DOMAIN_ALREADY_EXISTS":
+                throw new ConflictError(msg);
+            default:
+                throw new Error(msg);
+        }
     }
 
     async findById(id: string) {
@@ -1087,16 +1121,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1116,16 +1141,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1146,17 +1162,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            // @ts-ignore
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         // @ts-ignore
@@ -1177,16 +1183,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1206,16 +1203,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1235,16 +1223,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1266,18 +1245,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 503:
-                    throw new DNSError("Failed to delete domains");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1297,20 +1265,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 503:
-                    throw new DNSError("Failed to recoer domains");
-                case 404:
-                    throw new UserError("User not found");
-                case 412:
-                    throw new ConflictError("User already unbanned");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1332,16 +1287,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1362,14 +1308,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1390,14 +1329,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1417,14 +1349,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
@@ -1448,23 +1373,14 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 461:
-                    throw new PermissionError("Invalid permissions");
-                case 404:
-                    throw new UserError("User not found");
-                default:
-                    throw new Error("Failed to load user data");
-            }
+            this.throwAdminError(error, response.status);
         }
 
         return data;
     }
 
     async canUseAdminPanel() {
-        const { data, error, response } = await client.GET("/admin/user/can-access", {
+        const { error, response } = await client.GET("/admin/user/can-access", {
             params: {
                 //@ts-ignore
                 header: {
@@ -1474,14 +1390,7 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 403:
-                    throw new PermissionError("Invalid permissions");
-                default:
-                    throw new Error("Failed to load user permission");
-            }
+            this.throwAdminError(error, response.status);
         }
     }
 
@@ -1499,13 +1408,15 @@ export class ServerContactor {
         });
 
         if (error) {
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 412:
-                    throw new CodeError("Invalid permissions");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
+                case "INVALID_CODE":
+                    throw new CodeError(msg);
                 default:
-                    throw new Error("Failed to load user permission");
+                    throw new Error(msg);
             }
         }
 
@@ -1523,14 +1434,15 @@ export class ServerContactor {
         });
 
         if (error) {
-            // @ts-ignore
-            switch (response.status) {
-                case 460:
-                    throw new AuthError("Invalid session");
-                case 412:
-                    throw new CodeError("Invalid permissions");
+            const apiError = parseApiError(error, response.status);
+            const msg = resolveLocalizedError(apiError);
+            switch (apiError.error) {
+                case "INVALID_SESSION":
+                    throw new AuthError(msg);
+                case "USER_NOT_FOUND":
+                    throw new UserError(msg);
                 default:
-                    throw new Error("Failed to load user permission");
+                    throw new Error(msg);
             }
         }
 
